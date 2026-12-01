@@ -39,6 +39,9 @@ class BattleViewModel(
     private val _lastSummonedHero = MutableStateFlow<BattleEvent.HeroSummoned?>(null)
     val lastSummonedHero: StateFlow<BattleEvent.HeroSummoned?> = _lastSummonedHero.asStateFlow()
 
+    private val _birthdayGiftDialog = MutableStateFlow(false)
+    val birthdayGiftDialog: StateFlow<Boolean> = _birthdayGiftDialog.asStateFlow()
+
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
@@ -57,6 +60,9 @@ class BattleViewModel(
             }
             try {
                 engine.setState(savedState)
+                if (!savedState.birthdayGiftClaimed && engine.claimBirthdayGift()) {
+                    _birthdayGiftDialog.value = true
+                }
                 engine.applyOfflineProgress()
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -130,6 +136,10 @@ class BattleViewModel(
     }
 
     fun onPrestige() = engine.performPrestige()
+
+    fun onDismissBirthdayGift() {
+        _birthdayGiftDialog.value = false
+    }
 
     fun onDismissOfflineReward() = engine.dismissOfflineReward()
 

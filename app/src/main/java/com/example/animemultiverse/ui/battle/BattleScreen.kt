@@ -86,6 +86,7 @@ fun BattleScreen(
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val lastSummonedHero by viewModel.lastSummonedHero.collectAsStateWithLifecycle()
     val offlineReward by viewModel.offlineReward.collectAsStateWithLifecycle()
+    val birthdayGiftDialog by viewModel.birthdayGiftDialog.collectAsStateWithLifecycle()
 
     BattleScreenContent(
         state = state,
@@ -94,6 +95,8 @@ fun BattleScreen(
         lastSummonedHero = lastSummonedHero,
         offlineReward = offlineReward,
         onDismissOfflineReward = viewModel::onDismissOfflineReward,
+        showBirthdayGift = birthdayGiftDialog,
+        onDismissBirthdayGift = viewModel::onDismissBirthdayGift,
         catalogHeroes = viewModel.catalogHeroes,
         templateFor = viewModel::templateFor,
         onManualAttack = viewModel::onManualAttack,
@@ -115,6 +118,8 @@ fun BattleScreenContent(
     lastSummonedHero: BattleEvent.HeroSummoned? = null,
     offlineReward: com.example.animemultiverse.domain.engine.OfflineReward? = null,
     onDismissOfflineReward: () -> Unit = {},
+    showBirthdayGift: Boolean = false,
+    onDismissBirthdayGift: () -> Unit = {},
     catalogHeroes: List<HeroTemplate>,
     templateFor: (String) -> HeroTemplate?,
     onManualAttack: () -> Unit,
@@ -214,6 +219,10 @@ fun BattleScreenContent(
         StatsPrestigeDialog(state, templateFor, onPrestige) { showStats = false }
     }
 
+    if (showBirthdayGift) {
+        BirthdayGiftDialog(onDismissBirthdayGift)
+    }
+
     if (offlineReward != null) {
         OfflineRewardDialog(offlineReward, onDismissOfflineReward)
     }
@@ -223,6 +232,49 @@ fun BattleScreenContent(
             template = templateFor(lastSummonedHero.heroTemplateId),
             onDismiss = onDismissSummonResult,
         )
+    }
+}
+
+@Composable
+private fun BirthdayGiftDialog(onClaim: () -> Unit) {
+    Dialog(onDismissRequest = onClaim) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Brush.verticalGradient(listOf(NeonViolet, NeonVoid)))
+                .border(1.dp, NeonGold, RoundedCornerShape(24.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("🎁", fontSize = 48.sp)
+            Text(
+                "С ДНЁМ РОЖДЕНИЯ, ABAY!",
+                color = NeonGold,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "От друга — самые тёплые поздравления! Пусть впереди будут только победы.",
+                color = TextPrimary,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "+50 💎 кристаллов уже начислены! В призыве тебя ждёт именной UR-герой Abay с ультой «Степной Разлом».",
+                color = NeonCyan,
+                textAlign = TextAlign.Center,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Button(
+                onClick = onClaim,
+                colors = ButtonDefaults.buttonColors(containerColor = NeonGold, contentColor = NeonVoid),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("ЗАБРАТЬ ПОДАРОК", fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 

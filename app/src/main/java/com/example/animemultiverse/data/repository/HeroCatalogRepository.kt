@@ -196,6 +196,18 @@ class HeroCatalogRepository {
                 skillMultiplier = 9.0,
                 skillCooldownSec = 10.0,
             ),
+            HeroTemplate(
+                id = "abay_steppe_rift",
+                name = "Abay",
+                title = "Steppe Rift",
+                universe = Universe.HUNTER,
+                rarity = Rarity.UR,
+                baseAtk = 42.0,
+                baseAtkSpeed = 1.3,
+                skillName = "Степной Разлом",
+                skillMultiplier = 12.0,
+                skillCooldownSec = 10.0,
+            ),
         )
     }
 }

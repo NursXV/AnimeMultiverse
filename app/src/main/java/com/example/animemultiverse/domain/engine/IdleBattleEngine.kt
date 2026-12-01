@@ -86,6 +86,15 @@ class IdleBattleEngine(
         }
     }
 
+    fun claimBirthdayGift(): Boolean {
+        val current = _state.value
+        if (current.birthdayGiftClaimed) return false
+        val updated = current.copy(gems = current.gems + 50L, birthdayGiftClaimed = true)
+        _state.value = updated
+        persistState(updated)
+        return true
+    }
+
     private fun persistState(state: GameState) {
         persistenceScope.launch {
             try {

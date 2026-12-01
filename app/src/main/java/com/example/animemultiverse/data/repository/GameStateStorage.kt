@@ -33,6 +33,7 @@ class GameStateStorage(
         val OWNED_HEROES_JSON = stringPreferencesKey("owned_heroes_json")
         val ACTIVE_TEAM_IDS_JSON = stringPreferencesKey("active_team_ids_json")
         val LAST_TICK_TIMESTAMP = longPreferencesKey("last_tick_timestamp")
+        val BIRTHDAY_GIFT_CLAIMED = androidx.datastore.preferences.core.booleanPreferencesKey("birthday_gift_claimed")
     }
 
     suspend fun saveGameState(state: GameState) {
@@ -46,6 +47,7 @@ class GameStateStorage(
                 prefs[PreferencesKeys.TOTAL_KILLS] = state.totalKills
                 prefs[PreferencesKeys.PRESTIGE_COUNT] = state.prestigeCount
                 prefs[PreferencesKeys.LAST_TICK_TIMESTAMP] = state.lastTickTimestamp
+                prefs[PreferencesKeys.BIRTHDAY_GIFT_CLAIMED] = state.birthdayGiftClaimed
 
                 val heroesArray = JSONArray()
                 for (hero in state.ownedHeroes) {
@@ -103,7 +105,7 @@ class GameStateStorage(
             val finalTeamIds = if (activeTeamIds.isEmpty()) finalHeroes.map { it.templateId }.take(OwnedHero.MAX_TEAM_SIZE - 1) else activeTeamIds
             val synergies = SynergyBonus.calculate(finalTeamIds.mapNotNull { catalog.heroById(it)?.universe })
 
-            GameState(stage, Enemy.forStage(stage), gold, gems, finalHeroes, finalTeamIds, synergies, lastTickTimestamp, highestStage, totalGoldEarned, totalKills, prestigeCount)
+            GameState(stage, Enemy.forStage(stage), gold, gems, finalHeroes, finalTeamIds, synergies, lastTickTimestamp, highestStage, totalGoldEarned, totalKills, prestigeCount, prefs[PreferencesKeys.BIRTHDAY_GIFT_CLAIMED] ?: false)
         } catch (e: Exception) {
             e.printStackTrace()
             catalog.createInitialState()

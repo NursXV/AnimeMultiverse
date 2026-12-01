@@ -21,6 +21,7 @@ data class GameState(
     val totalGoldEarned: Long = 0L,
     val totalKills: Long = 0L,
     val prestigeCount: Int = 0,
+    val birthdayGiftClaimed: Boolean = false,
 ) {
     val prestigeMultiplier: Double get() = 1.0 + prestigeCount * 0.25
 
