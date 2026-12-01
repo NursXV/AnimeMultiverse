@@ -114,8 +114,9 @@ class IdleBattleEngine(
         val dps = team.sumOf { (owned, template) ->
             val multiplier = current.activeSynergies.firstOrNull { it.universe == template.universe }?.atkMultiplier ?: 1.0
             val speed = current.activeSynergies.firstOrNull { it.universe == template.universe }?.atkSpeedMultiplier ?: 1.0
-            val basic = owned.attackWith(template) * BattleConfig.BASE_ATTACKS_PER_SECOND * owned.attackSpeedWith(template) * speed * multiplier
-            val skill = if (template.skillCooldownSec > 0.0) owned.attackWith(template) * template.skillMultiplier * multiplier / template.skillCooldownSec else 0.0
+            val prestigeMultiplier = current.prestigeMultiplier
+            val basic = owned.attackWith(template) * BattleConfig.BASE_ATTACKS_PER_SECOND * owned.attackSpeedWith(template) * speed * multiplier * prestigeMultiplier
+            val skill = if (template.skillCooldownSec > 0.0) owned.attackWith(template) * template.skillMultiplier * multiplier * prestigeMultiplier / template.skillCooldownSec else 0.0
             basic + skill
         }
         if (dps <= 0.0) return
@@ -187,13 +188,39 @@ class IdleBattleEngine(
 
     /** Текущая суммарная атака отряда (для UI-статистики). */
     fun teamTotalAttack(): Double = teamHeroes().sumOf { (owned, template) ->
-        owned.attackWith(template) * synergyMultiplierFor(template.universe)
+        owned.attackWith(template) * synergyMultiplierFor(template.universe) * _state.value.prestigeMultiplier
     }
 
     private fun synergyMultiplierFor(universe: Universe): Double =
         _state.value.activeSynergies
             .firstOrNull { it.universe == universe }
             ?.atkMultiplier ?: 1.0
+
+    fun canPrestige(): Boolean = _state.value.stage >= PRESTIGE_REQUIRED_STAGE
+
+    fun performPrestige(): Boolean {
+        val current = _state.value
+        if (current.stage < PRESTIGE_REQUIRED_STAGE) {
+            _events.tryEmit(BattleEvent.ActionRejected("Перерождение доступно с 30 волны!"))
+            return false
+        }
+        val next = current.copy(
+            stage = 1,
+            enemy = Enemy.forStage(1),
+            gold = PRESTIGE_STARTING_GOLD,
+            gems = current.gems + PRESTIGE_GEM_REWARD,
+            prestigeCount = current.prestigeCount + 1,
+            lastTickTimestamp = System.currentTimeMillis(),
+            ownedHeroes = current.ownedHeroes.map { it.copy(currentCooldown = 0.0) },
+        )
+        _state.value = next
+        attackAccumulators.clear()
+        respawnTimerSeconds = 0.0
+        manualTapCooldown = 0.0
+        persistState(next)
+        _events.tryEmit(BattleEvent.Prestiged(next.prestigeCount, next.prestigeMultiplier))
+        return true
+    }
 
     private fun synergySpeedFor(universe: Universe): Double =
         _state.value.activeSynergies
@@ -259,7 +286,7 @@ class IdleBattleEngine(
 
             repeat(wholeAttacks) {
                 val crit = random.nextDouble() < (BattleConfig.BASE_CRIT_CHANCE + template.rarity.critChanceBonus)
-                var dmg = owned.attackWith(template) * atkMultiplier
+                var dmg = owned.attackWith(template) * atkMultiplier * current.prestigeMultiplier
                 if (crit) dmg *= BattleConfig.CRIT_DAMAGE_MULTIPLIER
                 totalDamage += dmg
                 if (newPopups.size < BattleConfig.MAX_POPUPS_PER_TICK) {
@@ -275,7 +302,7 @@ class IdleBattleEngine(
 
             // ультимейт при готовности
             if (cooldown <= 0.0 && template.skillCooldownSec > 0.0) {
-                val skillDmg = owned.attackWith(template) * template.skillMultiplier * atkMultiplier
+                val skillDmg = owned.attackWith(template) * template.skillMultiplier * atkMultiplier * current.prestigeMultiplier
                 totalDamage += skillDmg
                 if (newPopups.size < BattleConfig.MAX_POPUPS_PER_TICK) {
                     newPopups += DamagePopup(
@@ -389,7 +416,7 @@ class IdleBattleEngine(
             owned.attackWith(template) * synergyMultiplierFor(template.universe)
         }
         val crit = random.nextDouble() < BattleConfig.BASE_CRIT_CHANCE
-        var dmg = rawAttack * BattleConfig.MANUAL_TAP_MULTIPLIER * TAP_BASELINE_TICKS
+        var dmg = rawAttack * current.prestigeMultiplier * BattleConfig.MANUAL_TAP_MULTIPLIER * TAP_BASELINE_TICKS
         if (crit) dmg *= BattleConfig.CRIT_DAMAGE_MULTIPLIER
         dmg = dmg.coerceAtLeast(1.0)
 
@@ -611,8 +638,10 @@ class IdleBattleEngine(
     }
 
     companion object {
-        /** Пауза между волнами в секундах. */
         const val RESPAWN_DELAY_SECONDS: Double = 0.6
+        const val PRESTIGE_REQUIRED_STAGE: Int = 30
+        private const val PRESTIGE_STARTING_GOLD: Long = 250L
+        private const val PRESTIGE_GEM_REWARD: Long = 15L
 
         /** Максимальный уровень героя. */
         const val MAX_LEVEL: Int = 100

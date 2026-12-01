@@ -2,6 +2,7 @@ package com.example.animemultiverse.data.repository
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -28,6 +29,7 @@ class GameStateStorage(
         val GEMS = longPreferencesKey("gems")
         val TOTAL_GOLD_EARNED = longPreferencesKey("total_gold_earned")
         val TOTAL_KILLS = longPreferencesKey("total_kills")
+        val PRESTIGE_COUNT = intPreferencesKey("prestige_count")
         val OWNED_HEROES_JSON = stringPreferencesKey("owned_heroes_json")
         val ACTIVE_TEAM_IDS_JSON = stringPreferencesKey("active_team_ids_json")
         val LAST_TICK_TIMESTAMP = longPreferencesKey("last_tick_timestamp")
@@ -42,24 +44,22 @@ class GameStateStorage(
                 prefs[PreferencesKeys.GEMS] = state.gems
                 prefs[PreferencesKeys.TOTAL_GOLD_EARNED] = state.totalGoldEarned
                 prefs[PreferencesKeys.TOTAL_KILLS] = state.totalKills
+                prefs[PreferencesKeys.PRESTIGE_COUNT] = state.prestigeCount
                 prefs[PreferencesKeys.LAST_TICK_TIMESTAMP] = state.lastTickTimestamp
 
                 val heroesArray = JSONArray()
                 for (hero in state.ownedHeroes) {
-                    val obj = JSONObject().apply {
+                    heroesArray.put(JSONObject().apply {
                         put("templateId", hero.templateId)
                         put("level", hero.level)
                         put("stars", hero.stars)
                         put("currentCooldown", hero.currentCooldown)
-                    }
-                    heroesArray.put(obj)
+                    })
                 }
                 prefs[PreferencesKeys.OWNED_HEROES_JSON] = heroesArray.toString()
 
                 val teamArray = JSONArray()
-                for (id in state.activeTeamIds) {
-                    teamArray.put(id)
-                }
+                for (id in state.activeTeamIds) teamArray.put(id)
                 prefs[PreferencesKeys.ACTIVE_TEAM_IDS_JSON] = teamArray.toString()
             }
         } catch (e: Exception) {
@@ -70,9 +70,7 @@ class GameStateStorage(
     suspend fun loadGameState(): GameState {
         return try {
             val prefs = appContext.dataStore.data.first()
-            if (!prefs.contains(PreferencesKeys.STAGE)) {
-                return catalog.createInitialState()
-            }
+            if (!prefs.contains(PreferencesKeys.STAGE)) return catalog.createInitialState()
 
             val stage = prefs[PreferencesKeys.STAGE]?.toInt() ?: 1
             val highestStage = prefs[PreferencesKeys.HIGHEST_STAGE]?.toInt() ?: stage
@@ -80,75 +78,32 @@ class GameStateStorage(
             val gems = prefs[PreferencesKeys.GEMS] ?: 0L
             val totalGoldEarned = prefs[PreferencesKeys.TOTAL_GOLD_EARNED] ?: 0L
             val totalKills = prefs[PreferencesKeys.TOTAL_KILLS] ?: 0L
-            val lastTickTimestamp = prefs[PreferencesKeys.LAST_TICK_TIMESTAMP]
-                ?: System.currentTimeMillis()
+            val prestigeCount = prefs[PreferencesKeys.PRESTIGE_COUNT] ?: 0
+            val lastTickTimestamp = prefs[PreferencesKeys.LAST_TICK_TIMESTAMP] ?: System.currentTimeMillis()
 
-            val heroesJsonStr = prefs[PreferencesKeys.OWNED_HEROES_JSON] ?: "[]"
             val ownedHeroes = mutableListOf<OwnedHero>()
             try {
-                val jsonArray = JSONArray(heroesJsonStr)
+                val jsonArray = JSONArray(prefs[PreferencesKeys.OWNED_HEROES_JSON] ?: "[]")
                 for (i in 0 until jsonArray.length()) {
                     val obj = jsonArray.optJSONObject(i) ?: continue
                     val templateId = obj.optString("templateId")
-                    if (templateId.isNotEmpty()) {
-                        ownedHeroes.add(
-                            OwnedHero(
-                                templateId = templateId,
-                                level = obj.optInt("level", 1),
-                                stars = obj.optInt("stars", 0),
-                                currentCooldown = obj.optDouble("currentCooldown", 0.0)
-                            )
-                        )
-                    }
+                    if (templateId.isNotEmpty()) ownedHeroes.add(
+                        OwnedHero(templateId, obj.optInt("level", 1), obj.optInt("stars", 0), obj.optDouble("currentCooldown", 0.0))
+                    )
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (e: Exception) { e.printStackTrace() }
 
-            val teamJsonStr = prefs[PreferencesKeys.ACTIVE_TEAM_IDS_JSON] ?: "[]"
             val activeTeamIds = mutableListOf<String>()
             try {
-                val teamArray = JSONArray(teamJsonStr)
-                for (i in 0 until teamArray.length()) {
-                    val id = teamArray.optString(i)
-                    if (id.isNotEmpty()) {
-                        activeTeamIds.add(id)
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+                val teamArray = JSONArray(prefs[PreferencesKeys.ACTIVE_TEAM_IDS_JSON] ?: "[]")
+                for (i in 0 until teamArray.length()) teamArray.optString(i).takeIf { it.isNotEmpty() }?.let(activeTeamIds::add)
+            } catch (e: Exception) { e.printStackTrace() }
 
-            val finalHeroes = if (ownedHeroes.isEmpty()) {
-                catalog.createInitialState().ownedHeroes
-            } else {
-                ownedHeroes
-            }
+            val finalHeroes = if (ownedHeroes.isEmpty()) catalog.createInitialState().ownedHeroes else ownedHeroes
+            val finalTeamIds = if (activeTeamIds.isEmpty()) finalHeroes.map { it.templateId }.take(OwnedHero.MAX_TEAM_SIZE - 1) else activeTeamIds
+            val synergies = SynergyBonus.calculate(finalTeamIds.mapNotNull { catalog.heroById(it)?.universe })
 
-            val finalTeamIds = if (activeTeamIds.isEmpty()) {
-                finalHeroes.map { it.templateId }.take(OwnedHero.MAX_TEAM_SIZE - 1)
-            } else {
-                activeTeamIds
-            }
-
-            val enemy = Enemy.forStage(stage)
-            val synergies = SynergyBonus.calculate(
-                finalTeamIds.mapNotNull { catalog.heroById(it)?.universe }
-            )
-
-            GameState(
-                stage = stage,
-                enemy = enemy,
-                gold = gold,
-                gems = gems,
-                ownedHeroes = finalHeroes,
-                activeTeamIds = finalTeamIds,
-                activeSynergies = synergies,
-                lastTickTimestamp = lastTickTimestamp,
-                highestStage = highestStage,
-                totalGoldEarned = totalGoldEarned,
-                totalKills = totalKills
-            )
+            GameState(stage, Enemy.forStage(stage), gold, gems, finalHeroes, finalTeamIds, synergies, lastTickTimestamp, highestStage, totalGoldEarned, totalKills, prestigeCount)
         } catch (e: Exception) {
             e.printStackTrace()
             catalog.createInitialState()

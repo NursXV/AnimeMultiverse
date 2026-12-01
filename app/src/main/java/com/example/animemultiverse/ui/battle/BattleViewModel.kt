@@ -88,6 +88,8 @@ class BattleViewModel(
                             }
                         }
                         is BattleEvent.SkillCast -> _toast.value = "${event.skillName}!"
+                        is BattleEvent.Prestiged -> _toast.value =
+                            "ПЕРЕРОЖДЕНИЕ #${event.count}! Урон x${"%.2f".format(event.multiplier)}"
                         is BattleEvent.EnemyDefeated -> {
                             _toast.value = if (event.wasBoss) {
                                 "БОСС ПОВЕРЖЕН! +${event.gemReward} кристаллов"
@@ -126,6 +128,8 @@ class BattleViewModel(
     fun onEquipHero(heroId: String, slotIndex: Int) {
         engine.equipHeroToSlot(heroId, slotIndex)
     }
+
+    fun onPrestige() = engine.performPrestige()
 
     fun onDismissOfflineReward() = engine.dismissOfflineReward()
 

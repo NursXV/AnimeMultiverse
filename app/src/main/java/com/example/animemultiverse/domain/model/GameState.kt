@@ -20,7 +20,10 @@ data class GameState(
     val highestStage: Int = 1,
     val totalGoldEarned: Long = 0L,
     val totalKills: Long = 0L,
+    val prestigeCount: Int = 0,
 ) {
+    val prestigeMultiplier: Double get() = 1.0 + prestigeCount * 0.25
+
     val isTeamFull: Boolean get() = activeTeamIds.size >= OwnedHero.MAX_TEAM_SIZE
 
     fun ownedHero(templateId: String): OwnedHero? =

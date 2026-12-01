@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,6 +102,7 @@ fun BattleScreen(
         onEquipHero = viewModel::onEquipHero,
         onPopupConsumed = viewModel::onPopupConsumed,
         onDismissSummonResult = viewModel::dismissSummonResult,
+        onPrestige = viewModel::onPrestige,
         modifier = modifier,
     )
 }
@@ -121,8 +123,10 @@ fun BattleScreenContent(
     onEquipHero: (String, Int) -> Unit,
     onPopupConsumed: (Long) -> Unit,
     onDismissSummonResult: () -> Unit = {},
+    onPrestige: () -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
+    var showStats by remember { mutableStateOf(false) }
     val leadHeroId = state.activeTeamIds.firstOrNull()
     val leadTemplate = leadHeroId?.let(templateFor)
     val leadOwned = leadHeroId?.let(state::ownedHero)
@@ -143,7 +147,7 @@ fun BattleScreenContent(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        StageHeader(state = state)
+        StageHeader(state = state, onStatsClick = { showStats = true })
         EnemyCard(
             enemy = state.enemy,
             popups = popups,
@@ -206,6 +210,10 @@ fun BattleScreenContent(
         )
     }
 
+    if (showStats) {
+        StatsPrestigeDialog(state, templateFor, onPrestige) { showStats = false }
+    }
+
     if (offlineReward != null) {
         OfflineRewardDialog(offlineReward, onDismissOfflineReward)
     }
@@ -215,6 +223,52 @@ fun BattleScreenContent(
             template = templateFor(lastSummonedHero.heroTemplateId),
             onDismiss = onDismissSummonResult,
         )
+    }
+}
+
+@Composable
+private fun StatsPrestigeDialog(
+    state: GameState,
+    templateFor: (String) -> HeroTemplate?,
+    onPrestige: () -> Boolean,
+    onDismiss: () -> Unit,
+) {
+    val dps = state.activeTeamIds.sumOf { id ->
+        val owned = state.ownedHero(id) ?: return@sumOf 0.0
+        val template = templateFor(id) ?: return@sumOf 0.0
+        owned.attackWith(template) * template.skillMultiplier * state.prestigeMultiplier
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(NeonSurfaceElevated)
+                .border(2.dp, NeonMagenta, RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("СТАТЫ И ПЕРЕРОЖДЕНИЕ", color = NeonMagenta, fontWeight = FontWeight.Black)
+            Text("СИНЕРГИИ ОТРЯДА", color = NeonCyan, fontWeight = FontWeight.Bold)
+            if (state.activeSynergies.isEmpty()) {
+                Text("Собери 2+ героев одной вселенной для бонуса", color = TextSecondary)
+            } else {
+                state.activeSynergies.forEach { Text("• ${it.description}", color = TextPrimary) }
+            }
+            Text("ОБЩАЯ СТАТИСТИКА", color = NeonCyan, fontWeight = FontWeight.Bold)
+            Text("DPS отряда: ${"%.1f".format(dps)}", color = TextPrimary)
+            Text("Множитель перерождения: x${"%.2f".format(state.prestigeMultiplier)}", color = NeonGold)
+            Text("Рекорд волны: ${state.highestStage}\nУбито врагов: ${state.totalKills}\nЗаработано золота: ${state.totalGoldEarned}", color = TextSecondary)
+            Button(
+                onClick = { if (onPrestige()) onDismiss() },
+                enabled = state.stage >= IdleBattleEngine.PRESTIGE_REQUIRED_STAGE,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = NeonMagenta),
+            ) {
+                Text("ПЕРЕРОЖДЕНИЕ (+25% УРОНА и +15 💎)", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+            Text("Доступно с 30 волны", color = TextSecondary, fontSize = 12.sp)
+        }
     }
 }
 
@@ -320,7 +374,7 @@ private fun SummonResultDialog(
 }
 
 @Composable
-private fun StageHeader(state: GameState) {
+private fun StageHeader(state: GameState, onStatsClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -339,6 +393,17 @@ private fun StageHeader(state: GameState) {
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "СТАТЫ",
+                color = NeonMagenta,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NeonMagenta.copy(alpha = 0.14f))
+                    .border(1.dp, NeonMagenta, RoundedCornerShape(10.dp))
+                    .clickable(onClick = onStatsClick)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
             CurrencyChip(text = state.gold.toString(), color = NeonGold)
             CurrencyChip(text = state.gems.toString(), color = NeonCyan)
         }

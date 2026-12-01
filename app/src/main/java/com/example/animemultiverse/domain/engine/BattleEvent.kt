@@ -30,6 +30,9 @@ sealed interface BattleEvent {
     /** Недостаточно ресурсов или неверный слот. */
     data class ActionRejected(val reason: String) : BattleEvent
 
+    /** Успешное перерождение. */
+    data class Prestiged(val count: Int, val multiplier: Double) : BattleEvent
+
     /** Ошибка/событие прокачки героя. */
     data class HeroUpgraded(
         val heroTemplateId: String,
