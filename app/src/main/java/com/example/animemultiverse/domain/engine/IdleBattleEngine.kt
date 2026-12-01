@@ -35,6 +35,8 @@ import kotlin.random.Random
  * Цикл: тик 100 мс -> откат кулдаунов -> автоатаки -> применение ультимейтов
  * при готовности -> проверка смерти врага -> спавн следующей волны.
  */
+data class OfflineReward(val elapsedSeconds: Long, val goldEarned: Long, val stagesCleared: Int)
+
 class IdleBattleEngine(
     private val catalog: HeroCatalogRepository,
     private val storage: GameStateStorage? = null,
@@ -47,6 +49,9 @@ class IdleBattleEngine(
 
     private val _popups = MutableStateFlow<List<DamagePopup>>(emptyList())
     val popups: StateFlow<List<DamagePopup>> = _popups.asStateFlow()
+
+    private val _offlineReward = MutableStateFlow<OfflineReward?>(null)
+    val offlineReward: StateFlow<OfflineReward?> = _offlineReward.asStateFlow()
 
     private val _events = MutableSharedFlow<BattleEvent>(
         replay = 0,
@@ -89,6 +94,60 @@ class IdleBattleEngine(
                 e.printStackTrace()
             }
         }
+    }
+
+    fun dismissOfflineReward() {
+        _offlineReward.value = null
+    }
+
+    fun applyOfflineProgress(nowMillis: Long = System.currentTimeMillis()) {
+        val current = _state.value
+        val elapsed = ((nowMillis - current.lastTickTimestamp) / 1000L)
+            .coerceIn(0L, MAX_OFFLINE_SECONDS)
+        if (elapsed < MIN_OFFLINE_SECONDS) return
+
+        val team = current.activeTeamIds.mapNotNull { id ->
+            val owned = current.ownedHero(id) ?: return@mapNotNull null
+            val template = catalog.heroById(id) ?: return@mapNotNull null
+            owned to template
+        }
+        val dps = team.sumOf { (owned, template) ->
+            val multiplier = current.activeSynergies.firstOrNull { it.universe == template.universe }?.atkMultiplier ?: 1.0
+            val speed = current.activeSynergies.firstOrNull { it.universe == template.universe }?.atkSpeedMultiplier ?: 1.0
+            val basic = owned.attackWith(template) * BattleConfig.BASE_ATTACKS_PER_SECOND * owned.attackSpeedWith(template) * speed * multiplier
+            val skill = if (template.skillCooldownSec > 0.0) owned.attackWith(template) * template.skillMultiplier * multiplier / template.skillCooldownSec else 0.0
+            basic + skill
+        }
+        if (dps <= 0.0) return
+
+        val simulatedDamage = dps * elapsed * OFFLINE_EFFICIENCY
+        var remainingDamage = simulatedDamage
+        var stage = current.stage
+        var clears = 0
+        while (clears < MAX_OFFLINE_STAGE_SIMULATION) {
+            val enemy = Enemy.forStage(stage)
+            if (remainingDamage < enemy.maxHp) break
+            remainingDamage -= enemy.maxHp
+            clears++
+            stage++
+        }
+        val goldEarned = team.let { _ ->
+            val averageReward = (18L + current.stage.coerceAtLeast(1) * 5L).toDouble()
+            (clears * averageReward).toLong().coerceAtLeast(0L)
+        }
+        val newStage = (stage - 1).coerceAtLeast(current.stage)
+        val updated = current.copy(
+            stage = newStage,
+            enemy = Enemy.forStage(newStage),
+            gold = current.gold + goldEarned,
+            highestStage = maxOf(current.highestStage, newStage),
+            totalGoldEarned = current.totalGoldEarned + goldEarned,
+            totalKills = current.totalKills + clears,
+            lastTickTimestamp = nowMillis,
+        )
+        _state.value = updated
+        persistState(updated)
+        _offlineReward.value = OfflineReward(elapsed, goldEarned, clears)
     }
 
     /** Запускает игровой цикл в переданной области видимости. */
@@ -563,6 +622,10 @@ class IdleBattleEngine(
 
         /** Стоимость одного призыва героя в кристаллах. */
         const val SUMMON_COST_GEMS: Long = 10L
+        private const val MAX_OFFLINE_SECONDS = 28_800L
+        private const val MIN_OFFLINE_SECONDS = 30L
+        private const val OFFLINE_EFFICIENCY = 0.4
+        private const val MAX_OFFLINE_STAGE_SIMULATION = 100_000
 
         /** Веса выпадения редкостей при призыве (сумма = 1.0). */
         val RARITY_SUMMON_WEIGHTS: Map<Rarity, Double> = linkedMapOf(

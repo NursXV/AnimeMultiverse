@@ -34,6 +34,10 @@ class BattleViewModel(
 
     /** Активные попапы урона. */
     val popups: StateFlow<List<DamagePopup>> = engine.popups
+    val offlineReward = engine.offlineReward
+
+    private val _lastSummonedHero = MutableStateFlow<BattleEvent.HeroSummoned?>(null)
+    val lastSummonedHero: StateFlow<BattleEvent.HeroSummoned?> = _lastSummonedHero.asStateFlow()
 
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
@@ -53,6 +57,7 @@ class BattleViewModel(
             }
             try {
                 engine.setState(savedState)
+                engine.applyOfflineProgress()
             } catch (e: Exception) {
                 e.printStackTrace()
                 engine.setState(catalog.createInitialState())
@@ -74,10 +79,13 @@ class BattleViewModel(
                         is BattleEvent.ActionRejected -> _toast.value = event.reason
                         is BattleEvent.HeroUpgraded -> _toast.value =
                             "Уровень ${event.newLevel} · звезды ${event.newStars}"
-                        is BattleEvent.HeroSummoned -> _toast.value = if (event.isDuplicate) {
-                            "ДУБЛИКАТ [${event.rarity.displayName}]: ${event.heroName} ★${event.newStars}!"
-                        } else {
-                            "ПРИЗЫВ [${event.rarity.displayName}]: ${event.heroName}!"
+                        is BattleEvent.HeroSummoned -> {
+                            _lastSummonedHero.value = event
+                            _toast.value = if (event.isDuplicate) {
+                                "ДУБЛИКАТ [${event.rarity.displayName}]: ${event.heroName} ★${event.newStars}!"
+                            } else {
+                                "ПРИЗЫВ [${event.rarity.displayName}]: ${event.heroName}!"
+                            }
                         }
                         is BattleEvent.SkillCast -> _toast.value = "${event.skillName}!"
                         is BattleEvent.EnemyDefeated -> {
@@ -119,7 +127,13 @@ class BattleViewModel(
         engine.equipHeroToSlot(heroId, slotIndex)
     }
 
+    fun onDismissOfflineReward() = engine.dismissOfflineReward()
+
     fun onPopupConsumed(popupId: Long) = engine.consumePopup(popupId)
+
+    fun dismissSummonResult() {
+        _lastSummonedHero.value = null
+    }
 
     fun templateFor(templateId: String): HeroTemplate? = catalog.heroById(templateId)
 

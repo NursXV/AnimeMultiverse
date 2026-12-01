@@ -38,14 +38,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.animemultiverse.domain.engine.BattleEvent
 import com.example.animemultiverse.domain.engine.IdleBattleEngine
 import com.example.animemultiverse.domain.model.DamagePopup
 import com.example.animemultiverse.domain.model.Enemy
@@ -79,11 +83,16 @@ fun BattleScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val popups by viewModel.popups.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val lastSummonedHero by viewModel.lastSummonedHero.collectAsStateWithLifecycle()
+    val offlineReward by viewModel.offlineReward.collectAsStateWithLifecycle()
 
     BattleScreenContent(
         state = state,
         popups = popups,
         toast = toast,
+        lastSummonedHero = lastSummonedHero,
+        offlineReward = offlineReward,
+        onDismissOfflineReward = viewModel::onDismissOfflineReward,
         catalogHeroes = viewModel.catalogHeroes,
         templateFor = viewModel::templateFor,
         onManualAttack = viewModel::onManualAttack,
@@ -91,6 +100,7 @@ fun BattleScreen(
         onSummonHero = viewModel::onSummonHero,
         onEquipHero = viewModel::onEquipHero,
         onPopupConsumed = viewModel::onPopupConsumed,
+        onDismissSummonResult = viewModel::dismissSummonResult,
         modifier = modifier,
     )
 }
@@ -100,6 +110,9 @@ fun BattleScreenContent(
     state: GameState,
     popups: List<DamagePopup>,
     toast: String?,
+    lastSummonedHero: BattleEvent.HeroSummoned? = null,
+    offlineReward: com.example.animemultiverse.domain.engine.OfflineReward? = null,
+    onDismissOfflineReward: () -> Unit = {},
     catalogHeroes: List<HeroTemplate>,
     templateFor: (String) -> HeroTemplate?,
     onManualAttack: () -> Unit,
@@ -107,6 +120,7 @@ fun BattleScreenContent(
     onSummonHero: () -> Unit,
     onEquipHero: (String, Int) -> Unit,
     onPopupConsumed: (Long) -> Unit,
+    onDismissSummonResult: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val leadHeroId = state.activeTeamIds.firstOrNull()
@@ -191,6 +205,118 @@ fun BattleScreenContent(
             modifier = Modifier.weight(0.9f),
         )
     }
+
+    if (offlineReward != null) {
+        OfflineRewardDialog(offlineReward, onDismissOfflineReward)
+    }
+    if (lastSummonedHero != null) {
+        SummonResultDialog(
+            event = lastSummonedHero,
+            template = templateFor(lastSummonedHero.heroTemplateId),
+            onDismiss = onDismissSummonResult,
+        )
+    }
+}
+
+@Composable
+private fun OfflineRewardDialog(reward: com.example.animemultiverse.domain.engine.OfflineReward, onDismiss: () -> Unit) {
+    val hours = reward.elapsedSeconds / 3600
+    val minutes = (reward.elapsedSeconds % 3600) / 60
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = NeonSurfaceElevated,
+        titleContentColor = NeonCyan,
+        textContentColor = TextPrimary,
+        title = { Text("С ВОЗВРАЩЕНИЕМ!", fontWeight = FontWeight.Black) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Пока вас не было: ${hours}ч ${minutes}мин", color = TextSecondary)
+                Text("+${reward.goldEarned} золота", color = NeonGold, fontWeight = FontWeight.Bold)
+                Text("Пройдено волн: ${reward.stagesCleared}", color = NeonCyan)
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = NeonMagenta)) {
+                Text("ЗАБРАТЬ", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
+}
+
+@Composable
+private fun SummonResultDialog(
+    event: BattleEvent.HeroSummoned,
+    template: HeroTemplate?,
+    onDismiss: () -> Unit,
+) {
+    val rarityColor = Color(event.rarity.colorArgb)
+    val universeColor = template?.let { Color(it.universe.colorArgb) } ?: rarityColor
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(
+                    Brush.verticalGradient(listOf(universeColor.copy(alpha = 0.28f), NeonSurfaceElevated))
+                )
+                .border(2.dp, rarityColor, RoundedCornerShape(28.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = template?.universe?.emblem ?: "✦",
+                fontSize = 52.sp,
+                color = universeColor,
+                fontWeight = FontWeight.Black,
+            )
+            Text(
+                text = if (event.isDuplicate) "ДУБЛИКАТ · ★${event.newStars}!" else "НОВЫЙ ГЕРОЙ!",
+                color = NeonGold,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.5.sp,
+            )
+            Text(
+                text = event.heroName,
+                style = MaterialTheme.typography.headlineMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "${template?.universe?.displayName ?: "UNKNOWN"} · ${event.rarity.displayName}",
+                color = rarityColor,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+            )
+            if (template != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(NeonVoid.copy(alpha = 0.55f))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("ATK  ${template.effectiveBaseAtk.toLong()}", color = TextPrimary)
+                    Text(
+                        "УЛЬТА  ${template.skillName} · x${"%.1f".format(template.skillMultiplier)}",
+                        color = SkillDamage,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text("Перезарядка: ${"%.1f".format(template.skillCooldownSec)} сек", color = TextSecondary)
+                }
+            }
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = rarityColor),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("КРУТО!", color = NeonVoid, fontWeight = FontWeight.Black)
+            }
+        }
+    }
 }
 
 @Composable
@@ -254,14 +380,34 @@ private fun EnemyCard(
     )
     val isRespawning = enemy.currentHp <= 0.0
     var cardWidthPx by remember { mutableIntStateOf(0) }
+    val shakeX = remember { Animatable(0f) }
+    val haptic = LocalHapticFeedback.current
+    val knownPopupIds = remember { mutableSetOf<Long>() }
+
+    LaunchedEffect(popups) {
+        val newPopups = popups.filter { knownPopupIds.add(it.id) }
+        if (newPopups.isNotEmpty()) {
+            shakeX.animateTo(-3f, tween(35))
+            shakeX.animateTo(3f, tween(55))
+            shakeX.animateTo(-2f, tween(45))
+            shakeX.animateTo(0f, tween(65))
+            if (newPopups.any { it.isCrit || it.isSkill }) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer { translationX = shakeX.value }
             .clip(RoundedCornerShape(20.dp))
             .background(NeonSurfaceElevated)
             .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onEnemyTap)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onEnemyTap()
+            }
             .onSizeChanged { cardWidthPx = it.width },
     ) {
         Column(

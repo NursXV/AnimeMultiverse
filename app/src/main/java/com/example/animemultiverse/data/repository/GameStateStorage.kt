@@ -30,6 +30,7 @@ class GameStateStorage(
         val TOTAL_KILLS = longPreferencesKey("total_kills")
         val OWNED_HEROES_JSON = stringPreferencesKey("owned_heroes_json")
         val ACTIVE_TEAM_IDS_JSON = stringPreferencesKey("active_team_ids_json")
+        val LAST_TICK_TIMESTAMP = longPreferencesKey("last_tick_timestamp")
     }
 
     suspend fun saveGameState(state: GameState) {
@@ -41,6 +42,7 @@ class GameStateStorage(
                 prefs[PreferencesKeys.GEMS] = state.gems
                 prefs[PreferencesKeys.TOTAL_GOLD_EARNED] = state.totalGoldEarned
                 prefs[PreferencesKeys.TOTAL_KILLS] = state.totalKills
+                prefs[PreferencesKeys.LAST_TICK_TIMESTAMP] = state.lastTickTimestamp
 
                 val heroesArray = JSONArray()
                 for (hero in state.ownedHeroes) {
@@ -78,6 +80,8 @@ class GameStateStorage(
             val gems = prefs[PreferencesKeys.GEMS] ?: 0L
             val totalGoldEarned = prefs[PreferencesKeys.TOTAL_GOLD_EARNED] ?: 0L
             val totalKills = prefs[PreferencesKeys.TOTAL_KILLS] ?: 0L
+            val lastTickTimestamp = prefs[PreferencesKeys.LAST_TICK_TIMESTAMP]
+                ?: System.currentTimeMillis()
 
             val heroesJsonStr = prefs[PreferencesKeys.OWNED_HEROES_JSON] ?: "[]"
             val ownedHeroes = mutableListOf<OwnedHero>()
@@ -140,7 +144,7 @@ class GameStateStorage(
                 ownedHeroes = finalHeroes,
                 activeTeamIds = finalTeamIds,
                 activeSynergies = synergies,
-                lastTickTimestamp = System.currentTimeMillis(),
+                lastTickTimestamp = lastTickTimestamp,
                 highestStage = highestStage,
                 totalGoldEarned = totalGoldEarned,
                 totalKills = totalKills
